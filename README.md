@@ -1,5 +1,19 @@
 # JavaScript interface for MiniZinc
 
+> **This is a fork** of [MiniZinc/minizinc-js](https://github.com/MiniZinc/minizinc-js)
+> used by the [Huub facet explorer](https://github.com/MiniZinc/cp-facets), on
+> the `facets` branch. It adds two browser-only functions, so that a model can be
+> flattened by MiniZinc and solved by a separate WebAssembly solver:
+>
+> - `Model.flatten()` compiles to JSON FlatZinc and also returns the output
+>   model (`.ozn`);
+> - `render({ ozn, solution })` runs MiniZinc's `--ozn-file` mode with the
+>   solver's output on standard input, to produce the formatted solution.
+>
+> To support `render()`, the worker accepts per-run standard input. The demo was
+> built from this branch with MiniZinc compiled to WebAssembly from libminizinc
+> commit `a15305f4a`, using emscripten 6.0.1.
+
 [![Latest documentation](https://img.shields.io/badge/docs-latest-blue)](https://js.minizinc.dev/docs/stable)
 [![Latest package](https://img.shields.io/npm/v/minizinc/latest?color=blue)](https://www.npmjs.com/package/minizinc)
 [![Edge documentation](https://img.shields.io/badge/docs-edge-orange)](https://js.minizinc.dev/docs/develop)

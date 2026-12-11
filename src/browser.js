@@ -139,7 +139,7 @@ export class Model {
       this._toRun.push(filename);
     }
   }
-  _run(args, options, outputFiles = null) {
+  _run(args, options, outputFiles = null, extra = {}) {
     fillWorkerPool();
     const preArgs = [];
     let files = this.vfs;
@@ -157,6 +157,7 @@ export class Model {
       files,
       args: [...preArgs, ...args, ...this._toRun],
       outputFiles,
+      ...extra,
     });
     return { worker, runCount: runCount + 1 };
   }
@@ -306,6 +307,104 @@ export class Model {
       },
     };
   }
+  /**
+   * Flatten the model to JSON FlatZinc, and also produce the output model
+   * (.ozn), so that solutions found by an external solver can be rendered
+   * with `render()`.
+   */
+  flatten(cfg) {
+    const config = { ...cfg };
+    let i = 0;
+    let out = `_fzn_${i}.fzn`;
+    let ozn = `_fzn_${i}.ozn`;
+    while (out in this.vfs || ozn in this.vfs) {
+      i++;
+      out = `_fzn_${i}.fzn`;
+      ozn = `_fzn_${i}.ozn`;
+    }
+    const args = [
+      '-c',
+      '--fzn-format',
+      'json',
+      '--output-mode',
+      'json',
+      '--fzn',
+      out,
+      '--output-ozn-to-file',
+      ozn,
+    ];
+    const { worker } = this._run(args, config.options, [out, ozn]);
+    // Don't reuse this worker, always create add a new one to the pool
+    newWorker();
+    let callbacks = {};
+    let exited = false;
+    let error = null;
+    worker.onmessage = e => {
+      if (callbacks[e.data.type]) {
+        for (const f of callbacks[e.data.type]) {
+          f(e.data);
+        }
+      }
+      switch (e.data.type) {
+        case 'exit':
+          worker.terminate();
+          exited = true;
+          callbacks = {};
+          break;
+        case 'error':
+          if (!error) error = e.data;
+          break;
+      }
+    };
+    return {
+      isRunning() {
+        return !exited;
+      },
+      cancel() {
+        if (!exited) {
+          exited = true;
+          worker.terminate();
+          if (callbacks['exit']) {
+            for (const f of callbacks['exit']) {
+              f({ type: 'exit', code: null });
+            }
+          }
+          callbacks = {};
+        }
+      },
+      on(event, callback) {
+        if (callbacks[event]) {
+          callbacks[event].add(callback);
+        } else {
+          callbacks[event] = new Set([callback]);
+        }
+      },
+      off(event, callback) {
+        if (callbacks[event]) {
+          callbacks[event].delete(callback);
+        }
+      },
+      then(resolve, reject) {
+        const onExit = e => {
+          if (e.code === 0) {
+            resolve({ fzn: e.outputFiles[out], ozn: e.outputFiles[ozn] });
+          } else {
+            const exit = error ? { message: error.message, ...e } : e;
+            if (reject) {
+              reject(exit);
+            } else {
+              throw exit;
+            }
+          }
+        };
+        if (callbacks.exit) {
+          callbacks.exit.add(onExit);
+        } else {
+          callbacks.exit = new Set([onExit]);
+        }
+      },
+    };
+  }
   solve(cfg) {
     const config = { jsonOutput: true, ...cfg };
     const args = ['-i']; // Always use intermediate solutions
@@ -405,6 +504,111 @@ export class Model {
       },
     };
   }
+}
+
+/**
+ * Render a solution through an output model produced by `Model.flatten()`.
+ * The solution (in the solver's FlatZinc output format) is fed to MiniZinc's
+ * `--ozn-file` mode on stdin.
+ */
+export function render(cfg) {
+  const config = { jsonStream: true, ...cfg };
+  const model = new Model();
+  let i = 0;
+  let ozn = `_render_${i}.ozn`;
+  while (ozn in model.vfs) {
+    ozn = `_render_${++i}.ozn`;
+  }
+  model.addFile(ozn, config.ozn, false);
+  const { worker } = model._run(['--ozn-file', ozn], config.options, null, {
+    stdin: config.solution,
+    jsonStream: config.jsonStream,
+  });
+  // Don't reuse this worker, always create add a new one to the pool
+  newWorker();
+  let error = null;
+  let callbacks = {};
+  let exited = false;
+  let solution = null;
+  let status = 'UNKNOWN';
+  let stdout = '';
+  worker.onmessage = e => {
+    if (callbacks[e.data.type]) {
+      for (const f of callbacks[e.data.type]) {
+        f(e.data);
+      }
+    }
+    switch (e.data.type) {
+      case 'exit':
+        if (typeof e.data.stdout === 'string') stdout = e.data.stdout;
+        worker.terminate();
+        exited = true;
+        callbacks = {};
+        break;
+      case 'error':
+        if (!error) error = e.data;
+        break;
+      case 'solution':
+        solution = e.data;
+        status = 'SATISFIED';
+        break;
+      case 'status':
+        status = e.data.status;
+        break;
+    }
+  };
+  return {
+    isRunning() {
+      return !exited;
+    },
+    cancel() {
+      if (!exited) {
+        exited = true;
+        worker.terminate();
+        if (callbacks['exit']) {
+          for (const f of callbacks['exit']) {
+            f({ type: 'exit', code: null });
+          }
+        }
+        callbacks = {};
+      }
+    },
+    on(event, callback) {
+      if (callbacks[event]) {
+        callbacks[event].add(callback);
+      } else {
+        callbacks[event] = new Set([callback]);
+      }
+    },
+    off(event, callback) {
+      if (callbacks[event]) {
+        callbacks[event].delete(callback);
+      }
+    },
+    then(resolve, reject) {
+      const onExit = e => {
+        if (e.code === 0) {
+          resolve({
+            status,
+            solution,
+            stdout,
+          });
+        } else {
+          const exit = error ? { message: error.message, ...e } : e;
+          if (reject) {
+            reject(exit);
+          } else {
+            throw exit;
+          }
+        }
+      };
+      if (callbacks.exit) {
+        callbacks.exit.add(onExit);
+      } else {
+        callbacks.exit = new Set([onExit]);
+      }
+    },
+  };
 }
 
 export function version() {

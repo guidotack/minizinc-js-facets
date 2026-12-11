@@ -41,6 +41,10 @@ addEventListener('message', async e => {
       Module.stdoutBuffer = [];
       Module.stderrBuffer = [];
       Module.jsonStream = !!e.data.jsonStream;
+      // Optional stdin for this run (e.g. a solution stream for --ozn-file)
+      Module.stdinData =
+        e.data.stdin != null ? new TextEncoder().encode(e.data.stdin) : null;
+      Module.stdinPos = 0;
       Module.FS.mount(Module.FS.filesystems.MEMFS, null, '/minizinc');
       if (e.data.files) {
         const prefix = 'file:///minizinc/';
@@ -195,7 +199,14 @@ addEventListener('message', async e => {
                 Module.stderrBuffer = [];
               }
             };
-            Module.FS.init(null, stdout, stderr);
+            const stdin = () => {
+              const data = Module.stdinData;
+              if (!data || Module.stdinPos >= data.length) {
+                return null; // EOF
+              }
+              return data[Module.stdinPos++];
+            };
+            Module.FS.init(stdin, stdout, stderr);
             Module.FS.mkdir('/minizinc');
 
             // Make gecode_presolver available as gecode solver

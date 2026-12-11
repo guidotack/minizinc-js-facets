@@ -227,6 +227,28 @@ export class Model {
   }): CompilationProgress;
 
   /**
+   * Flatten this model to JSON FlatZinc, and also produce the output model
+   * (`.ozn`), so that solutions found by an external solver can be rendered
+   * with {@link render}.
+   *
+   * Runs `minizinc -c --fzn-format json --output-mode json`.
+   *
+   * @example
+   * ```js
+   * const { fzn, ozn } = await model.flatten({
+   *   options: { solver: 'org.huub.huub' }
+   * });
+   * const flatzinc = JSON.parse(fzn);
+   * ```
+   *
+   * @param config Configuration options
+   */
+  flatten(config: {
+    /** Options to pass to MiniZinc in parameter configuration file format */
+    options?: ParamConfig;
+  }): FlattenProgress;
+
+  /**
    * Solve this model and retrieve the result.
    *
    * @example
@@ -322,6 +344,31 @@ export function version(): Promise<string>;
  * Get the list of solver configurations available using `minizinc --solvers-json`.
  */
 export function solvers(): Promise<object[]>;
+
+/**
+ * Render a solution stream through an output model produced by
+ * {@link Model.flatten}, using MiniZinc's `--ozn-file` mode. The solution
+ * stream (in FlatZinc solver output format, e.g. `x = 1;\n----------\n`) is
+ * passed to MiniZinc on standard input. Browser only.
+ *
+ * @example
+ * ```js
+ * const { fzn, ozn } = await model.flatten();
+ * // ... solve fzn with an external solver ...
+ * const result = await MiniZinc.render({ ozn, solution: solverOutput });
+ * console.log(result.solution.output);
+ * ```
+ */
+export function render(config: {
+  /** The output model, as returned by {@link Model.flatten}. */
+  ozn: string;
+  /** The solver output to render, passed on standard input. */
+  solution: string;
+  /** Whether to use `--json-stream` (`true` by default). */
+  jsonStream?: boolean;
+  /** Options to pass to MiniZinc in parameter configuration file format */
+  options?: ParamConfig;
+}): RenderProgress;
 
 /**
  * Get the contents of a text file in the MiniZinc share directory.
@@ -727,6 +774,67 @@ export interface CompilationProgress extends PromiseLike<string> {
    * }, 1000);
    * ```
    */
+  off<T>(event: string, callback: (e: T) => void): void;
+}
+
+/**
+ * Result of {@link Model.flatten}.
+ */
+export interface FlattenResult {
+  /** The flattened model, in JSON FlatZinc format. */
+  fzn: string | null;
+  /** The output model, for use with {@link render}. */
+  ozn: string | null;
+}
+
+/**
+ * Thenable controller for a flattening request. Emits the same events as
+ * {@link CompilationProgress}.
+ */
+export interface FlattenProgress extends PromiseLike<FlattenResult> {
+  /** Return whether or not flattening is still in progress. */
+  isRunning(): boolean;
+  /** Cancel flattening. */
+  cancel(): void;
+  /** Listen for an event. */
+  on(event: 'statistics', callback: (e: StatisticsMessage) => void): void;
+  on(event: 'trace', callback: (e: TraceMessage) => void): void;
+  on(event: 'error', callback: (e: ErrorMessage) => void): void;
+  on(event: 'warning', callback: (e: WarningMessage) => void): void;
+  on(event: 'exit', callback: (e: ExitMessage) => void): void;
+  on(event: string, callback: (e: object) => void): void;
+  /** Stop listening for an event. */
+  off<T>(event: string, callback: (e: T) => void): void;
+}
+
+/**
+ * Result of {@link render}.
+ */
+export interface RenderResult {
+  /** Status reported by the solution stream. */
+  status: Status;
+  /** The last rendered solution, if any. */
+  solution: SolutionMessage | null;
+  /** Any output not sent as a JSON stream message. */
+  stdout: string;
+}
+
+/**
+ * Thenable controller for a render request.
+ */
+export interface RenderProgress extends PromiseLike<RenderResult> {
+  /** Return whether or not rendering is still in progress. */
+  isRunning(): boolean;
+  /** Cancel rendering. */
+  cancel(): void;
+  /** Listen for an event. */
+  on(event: 'solution', callback: (e: SolutionMessage) => void): void;
+  on(event: 'status', callback: (e: StatusMessage) => void): void;
+  on(event: 'error', callback: (e: ErrorMessage) => void): void;
+  on(event: 'warning', callback: (e: WarningMessage) => void): void;
+  on(event: 'exit', callback: (e: ExitMessage) => void): void;
+  on(event: string, callback: (e: object) => void): void;
+  /** Stop listening for an event. */
   off<T>(event: string, callback: (e: T) => void): void;
 }
 

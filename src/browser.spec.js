@@ -37,3 +37,52 @@ test('Virtual filesystem', async () => {
 });
 
 commonTests(MiniZinc);
+
+test('Flatten to JSON FlatZinc and output model', async () => {
+  const model = new MiniZinc.Model();
+  model.addFile(
+    'test.mzn',
+    `var 1..3: x;
+    constraint x > 1;
+    output ["x = \\(x)"];`
+  );
+  const { fzn, ozn } = await model.flatten({ options: { solver: 'gecode' } });
+  const flat = JSON.parse(fzn);
+  expect(flat.variables).toHaveProperty('x');
+  expect(flat.output).toContain('x');
+  expect(typeof ozn).toBe('string');
+  expect(ozn.length).toBeGreaterThan(0);
+});
+
+test('Render a solution through the output model', async () => {
+  const model = new MiniZinc.Model();
+  model.addFile(
+    'test.mzn',
+    `var 1..3: x;
+    constraint x > 1;
+    output ["x = \\(x)"];`
+  );
+  const { ozn } = await model.flatten({ options: { solver: 'gecode' } });
+  const result = await MiniZinc.render({
+    ozn,
+    solution: 'x = 3;\n----------\n',
+  });
+  expect(result.status).toBe('SATISFIED');
+  expect(result.solution.output.default).toBe('x = 3');
+});
+
+test('Render output sections', async () => {
+  const model = new MiniZinc.Model();
+  model.addFile(
+    'test.mzn',
+    `var 1..3: x;
+    output ["x = \\(x)"];
+    output :: "extra" ["double: \\(2 * x)"];`
+  );
+  const { ozn } = await model.flatten({ options: { solver: 'gecode' } });
+  const result = await MiniZinc.render({
+    ozn,
+    solution: 'x = 2;\n----------\n',
+  });
+  expect(result.solution.output.extra).toBe('double: 4');
+});
