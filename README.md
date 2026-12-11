@@ -10,9 +10,10 @@
 > - `render({ ozn, solution })` runs MiniZinc's `--ozn-file` mode with the
 >   solver's output on standard input, to produce the formatted solution.
 >
-> To support `render()`, the worker accepts per-run standard input. The demo was
-> built from this branch with MiniZinc compiled to WebAssembly from libminizinc
-> commit `a15305f4a`, using emscripten 6.0.1.
+> To support `render()`, the worker accepts per-run standard input. The online
+> explorer, <https://facets.minizinc.org/>, is built from this branch by the
+> Pages workflow of [MiniZinc/cp-facets](https://github.com/MiniZinc/cp-facets),
+> which also records the libminizinc commit and emscripten version it uses.
 
 [![Latest documentation](https://img.shields.io/badge/docs-latest-blue)](https://js.minizinc.dev/docs/stable)
 [![Latest package](https://img.shields.io/npm/v/minizinc/latest?color=blue)](https://www.npmjs.com/package/minizinc)
